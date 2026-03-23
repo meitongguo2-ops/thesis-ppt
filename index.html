@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>数字地球：高程矩阵与全息推演向导沙盘</title>
+    <style>
+        /* 高级科幻玻璃拟物风 (Glassmorphism) */
+        :root { --bg: #030b14; --glass: rgba(10, 25, 47, 0.7); --border: rgba(0, 242, 255, 0.2); --accent: #00f2ff; --text: #e2e8f0; --water: rgba(0, 191, 255, 0.5); --cliff: #ff003c; --success: #00ff66; }
+        
+        /* 1. 严格锁定全局视口高度，防止整体出现滚动条 */
+        body { margin: 0; padding: 20px; font-family: 'Segoe UI', 'Consolas', sans-serif; background: radial-gradient(circle at 50% 50%, #0a192f 0%, var(--bg) 100%); color: var(--text); display: flex; gap: 20px; height: 100vh; box-sizing: border-box; overflow: hidden; }
+        
+        /* 玻璃面板基类：限制最大高度 */
+        .panel { background: var(--glass); backdrop-filter: blur(15px); -webkit-backdrop-filter: blur(15px); border: 1px solid var(--border); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(0,0,0,0.5), inset 0 0 20px rgba(0,242,255,0.05); overflow: hidden; }
+        
+        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 15px; flex-shrink: 0; }
+        .header h2 { margin: 0; color: var(--accent); font-size: 18px; text-transform: uppercase; letter-spacing: 2px; text-shadow: 0 0 10px rgba(0,242,255,0.3); }
+        
+        /* 布局 */
+        .col-left { flex: 1.5; position: relative; perspective: 1200px; display: flex; flex-direction: column; overflow: hidden;}
+        .col-right { flex: 1; min-width: 400px; display: flex; flex-direction: column; gap: 20px; height: 100%;}
+
+        /* --- 引导向导 UI (保姆级提示) --- */
+        .step-badge { display: inline-flex; align-items: center; background: rgba(0,242,255,0.1); border: 1px solid var(--accent); padding: 5px 12px; border-radius: 20px; font-size: 13px; font-weight: bold; color: var(--accent); box-shadow: 0 0 10px rgba(0,242,255,0.2); margin-bottom: 10px; flex-shrink: 0;}
+        .step-badge span { background: var(--accent); color: #000; border-radius: 50%; width: 20px; height: 20px; display: inline-flex; justify-content: center; align-items: center; margin-right: 8px; font-size: 12px;}
+        .help-text { font-size: 12px; color: #8892b0; line-height: 1.5; background: rgba(0,0,0,0.3); padding: 10px; border-radius: 8px; border-left: 3px solid var(--accent); margin-bottom: 15px; flex-shrink: 0;}
+
+        /* --- 全息 3D 渲染引擎 --- */
+        .scene { flex: 1; display: flex; justify-content: center; align-items: center; transform-style: preserve-3d; transform: rotateX(60deg) rotateZ(45deg) translateY(-20px); position: relative; min-height: 0; /* 允许压缩 */ }
+        .grid-3d { display: grid; grid-template-columns: repeat(8, 45px); grid-template-rows: repeat(8, 45px); gap: 2px; transform-style: preserve-3d; position: relative; }
+        .grid-3d::before { content: ''; position: absolute; width: 100%; height: 100%; background: rgba(0, 242, 255, 0.05); border: 1px solid var(--accent); box-shadow: 0 0 30px rgba(0,242,255,0.2); transform: translateZ(-1px); }
+        
+        .voxel { width: 45px; height: 45px; position: relative; transform-style: preserve-3d; transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1); cursor: pointer; user-select: none;}
+        .voxel { transform: translateZ(calc(var(--h, 0) * 12px)); }
+        
+        .face { position: absolute; width: 100%; height: 100%; box-sizing: border-box; border: 1px solid rgba(255,255,255,0.15); display: flex; justify-content: center; align-items: center; font-size: 13px; font-weight: bold; color: rgba(255,255,255,0.8); font-family: 'Consolas'; transition: 0.3s;}
+        .face.top { transform: translateZ(0); box-shadow: inset 0 0 15px rgba(0,0,0,0.3); }
+        .face.front { height: calc(var(--h, 0) * 12px + 20px); transform-origin: bottom; transform: rotateX(-90deg) translateY(45px) translateZ(calc(var(--h, 0) * -12px - 20px)); filter: brightness(0.5); }
+        .face.right { width: calc(var(--h, 0) * 12px + 20px); transform-origin: right; transform: rotateY(90deg) translateX(45px) translateZ(calc(var(--h, 0) * -12px - 20px)); filter: brightness(0.7); }
+
+        .h-0 .face { background: rgba(2, 12, 27, 0.8); color: rgba(0,242,255,0.3); border-color: rgba(0,242,255,0.1); }
+        .h-1 .face { background: #0ea5e9; }
+        .h-2 .face { background: #10b981; }
+        .h-3 .face { background: #84cc16; }
+        .h-4 .face { background: #eab308; }
+        .h-5 .face { background: #d97706; }
+        .h-6 .face { background: #b45309; }
+        .h-7 .face { background: #78350f; }
+        .h-8 .face { background: #94a3b8; }
+        .h-9 .face { background: #f8fafc; color: #000; box-shadow: 0 0 20px #fff; }
+
+        .scanner-drone { position: absolute; width: 49px; height: 49px; border: 2px solid var(--success); box-shadow: 0 0 20px var(--success), inset 0 0 10px var(--success); z-index: 100; pointer-events: none; transition: 0.15s linear; display: none; transform: translateZ(150px); border-radius: 4px; }
+        .scanner-drone::after { content: ''; position: absolute; width: 100%; height: 150px; background: linear-gradient(to bottom, rgba(0,255,102,0.4), transparent); transform-origin: top; transform: rotateX(-90deg) translateZ(-2px); filter: blur(2px); }
+        
+        .cliff-mark .face.top { background: var(--cliff) !important; color: #fff; box-shadow: 0 0 30px var(--cliff) !important; border: 2px solid #fff; animation: dangerPulse 0.5s infinite alternate; }
+        @keyframes dangerPulse { 0% { transform: translateZ(0) scale(1); } 100% { transform: translateZ(5px) scale(1.05); } }
+
+        .water-plane { position: absolute; width: calc(8 * 47px); height: calc(8 * 47px); background: var(--water); transform: translateZ(calc(var(--water-level, -1) * 12px)); transition: transform 1.5s cubic-bezier(0.4, 0, 0.2, 1); pointer-events: none; box-shadow: 0 0 40px var(--water), inset 0 0 20px #fff; backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); border: 2px solid rgba(0,191,255,0.8); border-radius: 8px;}
+
+        /* --- UI 控件库 --- */
+        .toolbar { display: flex; gap: 10px; background: rgba(0,0,0,0.4); padding: 12px; border-radius: 12px; border: 1px solid var(--border); z-index: 10; flex-shrink: 0;}
+        .tool-btn { flex: 1; background: transparent; border: 1px solid var(--border); color: var(--text); padding: 10px; border-radius: 8px; cursor: pointer; text-align: center; font-size: 13px; font-weight: bold; transition: 0.3s; }
+        .tool-btn:hover { background: rgba(0,242,255,0.1); border-color: var(--accent); }
+        .tool-btn.active { background: var(--accent); color: #000; box-shadow: 0 0 15px rgba(0,242,255,0.4); }
+
+        /* 2. 修改：二维数组视图的滚动自适应 */
+        .array-view { flex: 1; min-height: 0; overflow-y: auto; background: rgba(0,0,0,0.6); border: 1px solid var(--border); padding: 15px; border-radius: 8px; font-size: 14px; color: #a855f7; white-space: pre; font-family: 'Consolas'; margin-bottom: 0;}
+        .val-hl { color: #000; background: var(--accent); padding: 0 4px; border-radius: 3px; font-weight: bold; box-shadow: 0 0 10px var(--accent); transition: 0.2s;}
+
+        /* 3. 修改：日志框的完美滚动防越界 */
+        .calc-log { flex: 1; min-height: 0; overflow-y: auto; background: rgba(0,0,0,0.6); border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: 12px; color: #8892b0; line-height: 1.6; font-family: 'Consolas';}
+        
+        .action-btn { background: rgba(0,242,255,0.05); border: 2px solid var(--accent); color: var(--accent); padding: 12px; border-radius: 8px; cursor: pointer; font-weight: bold; width: 100%; transition: 0.3s; text-transform: uppercase; font-size: 13px; letter-spacing: 1px; flex-shrink: 0;}
+        .action-btn:hover { background: var(--accent); color: #000; box-shadow: 0 0 20px rgba(0,242,255,0.5); }
+
+        .slider-box { display: flex; align-items: center; background: rgba(0,0,0,0.3); padding: 12px; border-radius: 8px; border: 1px solid var(--border); margin: 10px 0; flex-shrink: 0;}
+        input[type=range] { flex: 1; height: 6px; background: rgba(255,255,255,0.1); border-radius: 3px; outline: none; -webkit-appearance: none; margin: 0 15px; }
+        input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); cursor: pointer; box-shadow: 0 0 10px var(--accent); }
+    </style>
+</head>
+<body>
+
+<div class="panel col-left">
+    <div class="header">
+        <h2>🌍 物理界：全息数字孪生沙盘</h2>
+        <span style="font-size: 12px; color: var(--accent);">[ 开启上帝视角 ]</span>
+    </div>
+    
+    <div class="step-badge"><span>1</span>第一步：构建物理地形</div>
+    <div class="help-text">请在下方选择笔刷，然后在发光的 3D 网格上<b>按住鼠标拖动</b>，造起一座雪山(高度9)并挖出一个盆地(高度1)。</div>
+
+    <div class="scene">
+        <div class="grid-3d" id="voxelGrid">
+            <div class="scanner-drone" id="drone"></div>
+            <div class="water-plane" id="waterPlane"></div>
+        </div>
+    </div>
+
+    <div class="toolbar">
+        <div class="tool-btn active" id="tool-add" onclick="setTool(1)">⛰️ 隆起山脉 (+1)</div>
+        <div class="tool-btn" id="tool-sub" onclick="setTool(-1)">⛏️ 开凿盆地 (-1)</div>
+        <div class="tool-btn" onclick="clearMap()" style="border-color: rgba(255,255,255,0.2);">🌊 抹平重置</div>
+    </div>
+</div>
+
+<div class="col-right">
+    <div class="panel" style="flex: 0.8;">
+        <div class="header">
+            <h2>💻 数据层：二维数组 (DEM)</h2>
+            <span style="font-size: 11px; color: #8892b0;">Array[Y][X] 实时映射</span>
+        </div>
+        <div class="step-badge"><span>2</span>第二步：观察数据抽象</div>
+        <div class="help-text" style="margin-bottom: 10px; padding: 6px;">左侧物理世界的起伏，已降维为内存中精确的二维数组代码。</div>
+        
+        <div class="array-view" id="arrayCode"></div>
+    </div>
+
+    <div class="panel" style="flex: 1.2;">
+        <div class="header">
+            <h2>🧠 算法层：执行循环与条件分支</h2>
+        </div>
+        <div class="step-badge" style="margin-bottom: 10px;"><span>3</span>第三步：算法推演与异常拦截</div>
+        
+        <button class="action-btn" onclick="runCliffDetection()">🔍 发射无人机：执行嵌套循环探测</button>
+        
+        <div class="slider-box">
+            <span style="font-size: 12px; color: #8892b0; white-space: nowrap;">全域洪水水位推演：</span>
+            <input type="range" id="waterSlider" min="-1" max="9" value="-1" oninput="updateWater()">
+            <span id="waterVal" style="font-size: 16px; font-weight: bold; color: var(--accent); width: 25px; text-align: center;">0</span>
+        </div>
+
+        <div class="calc-log" id="calcLog">
+            <div style="color: var(--accent);">>> 终端系统已上线。等待执行算法...</div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const SIZE = 8;
+    let demMatrix = Array(SIZE).fill().map(() => Array(SIZE).fill(0));
+    let currentTool = 1;
+    let isDrawing = false;
+    let isAlgorithmRunning = false;
+
+    const voxelGrid = document.getElementById('voxelGrid');
+    const arrayCode = document.getElementById('arrayCode');
+    const calcLog = document.getElementById('calcLog');
+    const drone = document.getElementById('drone');
+    const waterPlane = document.getElementById('waterPlane');
+
+    // --- 模块 1：3D 体素引擎 ---
+    function initVoxels() {
+        voxelGrid.innerHTML = '';
+        voxelGrid.appendChild(drone);
+        voxelGrid.appendChild(waterPlane);
+
+        for (let y = 0; y < SIZE; y++) {
+            for (let x = 0; x < SIZE; x++) {
+                const voxel = document.createElement('div');
+                voxel.className = `voxel h-0`;
+                voxel.id = `v-${y}-${x}`;
+                
+                voxel.innerHTML = `
+                    <div class="face top">0</div>
+                    <div class="face front"></div>
+                    <div class="face right"></div>
+                `;
+
+                // 交互闭环
+                const paint = () => {
+                    if (isAlgorithmRunning) return;
+                    let h = demMatrix[y][x] + currentTool;
+                    if (h >= 0 && h <= 9) {
+                        demMatrix[y][x] = h;
+                        voxel.style.setProperty('--h', h);
+                        voxel.className = `voxel h-${h}`;
+                        voxel.querySelector('.top').innerText = h;
+                        updateArrayView(y, x);
+                    }
+                };
+
+                voxel.addEventListener('mousedown', () => { isDrawing = true; paint(); });
+                voxel.addEventListener('mouseenter', () => { if (isDrawing) paint(); });
+                voxelGrid.appendChild(voxel);
+            }
+        }
+        updateArrayView();
+    }
+    document.addEventListener('mouseup', () => isDrawing = false);
+
+    function setTool(val) {
+        currentTool = val;
+        document.getElementById('tool-add').classList.toggle('active', val === 1);
+        document.getElementById('tool-sub').classList.toggle('active', val === -1);
+    }
+
+    // --- 模块 2：数据实时映射 ---
+    function updateArrayView(hy = -1, hx = -1) {
+        let html = "[\n";
+        for (let y = 0; y < SIZE; y++) {
+            html += "  [";
+            for (let x = 0; x < SIZE; x++) {
+                const val = demMatrix[y][x];
+                if (y === hy && x === hx) {
+                    html += `<span class="val-hl">${val}</span>`;
+                } else {
+                    html += val;
+                }
+                if (x < SIZE - 1) html += ", ";
+            }
+            html += "],\n";
+        }
+        html += "]";
+        arrayCode.innerHTML = html;
+        // 如果当前是手动涂改（非算法遍历），自动滚动到相应高度
+        if(!isAlgorithmRunning) {
+            arrayCode.scrollTop = arrayCode.scrollHeight;
+        }
+    }
+
+    function clearMap() {
+        if(isAlgorithmRunning) return;
+        demMatrix = Array(SIZE).fill().map(() => Array(SIZE).fill(0));
+        document.querySelectorAll('.voxel').forEach(v => {
+            v.style.setProperty('--h', 0);
+            v.className = `voxel h-0`;
+            v.classList.remove('cliff-mark');
+            v.querySelector('.top').innerText = '0';
+        });
+        updateArrayView();
+        waterPlane.style.setProperty('--water-level', -1);
+        document.getElementById('waterSlider').value = -1;
+        document.getElementById('waterVal').innerText = 0;
+        logMsg('>> 地图数据已抹平重置。', '#8892b0');
+    }
+
+    function logMsg(msg, color = "#8892b0") {
+        calcLog.innerHTML += `<div style="color:${color}; margin-bottom:6px; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 4px;">${msg}</div>`;
+        calcLog.scrollTop = calcLog.scrollHeight; // 始终滚动到最新日志
+    }
+
+    // --- 模块 3：算法！嵌套循环的可视化 ---
+    const sleep = ms => new Promise(res => setTimeout(res, ms));
+
+    async function runCliffDetection() {
+        if (isAlgorithmRunning) return;
+        isAlgorithmRunning = true;
+        
+        document.querySelectorAll('.voxel').forEach(v => v.classList.remove('cliff-mark'));
+        logMsg(`\n>> 🚀 启动嵌套 For 循环遍历...`, "var(--success)");
+        drone.style.display = 'block';
+
+        let cliffsFound = 0;
+
+        // 核心考点：双重循环遍历
+        for (let y = 0; y < SIZE; y++) {
+            for (let x = 0; x < SIZE; x++) {
+                
+                // 无人机移动动画 (47px = 45px + 2px gap)
+                drone.style.transform = `translate3d(${x * 47}px, ${y * 47}px, 150px)`;
+                updateArrayView(y, x); 
+                
+                // 同步滚动左侧数组面板
+                arrayCode.scrollTop = (y / SIZE) * arrayCode.scrollHeight;
+                
+                await sleep(150); 
+
+                const currentH = demMatrix[y][x];
+                let isCliff = false;
+                
+                // 邻域计算保护
+                const neighbors = [];
+                if (y > 0) neighbors.push(demMatrix[y-1][x]);
+                if (y < SIZE-1) neighbors.push(demMatrix[y+1][x]);
+                if (x > 0) neighbors.push(demMatrix[y][x-1]);
+                if (x < SIZE-1) neighbors.push(demMatrix[y][x+1]);
+
+                // 核心考点：条件分支 (If-Else)
+                for (let h of neighbors) {
+                    if (Math.abs(currentH - h) >= 4) { 
+                        isCliff = true; break;
+                    }
+                }
+
+                if (isCliff) {
+                    document.getElementById(`v-${y}-${x}`).classList.add('cliff-mark');
+                    logMsg(`>> ⚠️ [If 命中] Array[${y}][${x}] (高度${currentH}) 落差过大！`, "var(--cliff)");
+                    cliffsFound++;
+                    await sleep(400); // 异常拦截停顿
+                }
+            }
+        }
+
+        drone.style.display = 'none';
+        logMsg(`>> 🏁 遍历结束。共拦截危险断崖 ${cliffsFound} 处。`, "var(--accent)");
+        isAlgorithmRunning = false;
+    }
+
+    // 防灾推演：利用 if 条件批量过滤数组数据
+    function updateWater() {
+        const level = document.getElementById('waterSlider').value;
+        const displayVal = level < 0 ? 0 : level;
+        document.getElementById('waterVal').innerText = displayVal;
+        
+        waterPlane.style.setProperty('--water-level', level);
+        
+        if(level >= 0) {
+            logMsg(`>> 🌊 洪水算法触发：If (Array[y][x] <= ${level}) { 淹没 }`, "var(--accent)");
+        }
+    }
+
+    initVoxels();
+</script>
+</body>
+</html>
